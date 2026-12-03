@@ -22,7 +22,9 @@ class PatchCore(nn.Module):
         self,
         embedding_dim=128,
         pretrained=True,
-        seed=42
+        seed=42,
+        feature_layers="l23",
+        normalize_embeddings=False
     ):
 
         super().__init__()
@@ -51,8 +53,16 @@ class PatchCore(nn.Module):
         generator = torch.Generator()
         generator.manual_seed(seed)
 
+        if feature_layers not in ("l12", "l23"):
+            raise ValueError(feature_layers)
+
+        self.feature_layers = feature_layers
+        self.normalize_embeddings = normalize_embeddings
+
+        input_dim = 768 if feature_layers == "l12" else 1536
+
         projection = torch.randn(
-            1536,
+            input_dim,
             embedding_dim,
             generator=generator
         ) / math.sqrt(embedding_dim)
@@ -77,35 +87,39 @@ class PatchCore(nn.Module):
 
         x = self.stem(images)
 
-        x = self.layer1(x)
+        f1 = self.layer1(x)
+        f2 = self.layer2(f1)
 
-        f2 = self.layer2(x)
-        f3 = self.layer3(f2)
+        if self.feature_layers == "l12":
+            low, high = f1, f2
+        else:
+            f3 = self.layer3(f2)
+            low, high = f2, f3
 
-        f2 = F.avg_pool2d(
-            f2,
+        low = F.avg_pool2d(
+            low,
             kernel_size=3,
             stride=1,
             padding=1,
             count_include_pad=False
         )
 
-        f3 = F.avg_pool2d(
-            f3,
+        high = F.avg_pool2d(
+            high,
             kernel_size=3,
             stride=1,
             padding=1,
             count_include_pad=False
         )
 
-        f3 = F.interpolate(
-            f3,
-            size=f2.shape[-2:],
+        high = F.interpolate(
+            high,
+            size=low.shape[-2:],
             mode="bilinear",
             align_corners=False
         )
 
-        features = torch.cat([f2, f3], dim=1)
+        features = torch.cat([low, high], dim=1)
 
         b, c, h, w = features.shape
 
@@ -116,6 +130,11 @@ class PatchCore(nn.Module):
         )
 
         embeddings = features @ self.projection
+
+        if self.normalize_embeddings:
+            embeddings = F.normalize(
+                embeddings, p=2, dim=-1
+            )
 
         return embeddings.float(), (h, w)
 

@@ -35,6 +35,17 @@ def main():
         default="patchcore_wrn50_baseline_v1"
     )
 
+    parser.add_argument(
+        "--feature-layers",
+        choices=["l12", "l23"],
+        default="l23"
+    )
+
+    parser.add_argument(
+        "--normalize-embeddings",
+        action="store_true"
+    )
+
     args = parser.parse_args()
 
     device = torch.device(f"cuda:{args.gpu}")
@@ -96,7 +107,9 @@ def main():
     model = PatchCore(
         embedding_dim=args.embedding_dim,
         pretrained=True,
-        seed=args.seed
+        seed=args.seed,
+        feature_layers=args.feature_layers,
+        normalize_embeddings=args.normalize_embeddings
     ).to(device).eval()
 
     print("\n=== PATCHCORE CONFIGURATION ===")
@@ -168,7 +181,13 @@ def main():
     summary = {
         "experiment": experiment,
         "backbone": "wide_resnet50_2",
-        "layers": ["layer2", "layer3"],
+        "layers": (
+            ["layer1", "layer2"]
+            if args.feature_layers == "l12"
+            else ["layer2", "layer3"]
+        ),
+        "feature_layers": args.feature_layers,
+        "normalize_embeddings": args.normalize_embeddings,
         "normal_training_images": len(normal_dataset),
         "candidate_embeddings": len(candidate_bank),
         "memory_bank_size": len(model.memory_bank),
