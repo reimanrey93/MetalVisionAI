@@ -1,0 +1,36 @@
+project:
+  name: MetalVisionAI
+  seed: 42
+
+data:
+  root: /DATA/ralfonso/MetalVisionAI/datasets/severstal
+  splits: /DATA/ralfonso/MetalVisionAI/processed/splits
+  height: 256
+  width: 1600
+  in_channels: 3
+  num_classes: 4
+
+model:
+  architecture: segformer
+  encoder: mit_b2
+  encoder_weights: imagenet
+
+training:
+  gpu: 1
+  epochs: 100
+  batch_size: 4
+  num_workers: 4
+  learning_rate: 0.0001
+  weight_decay: 0.0001
+  optimizer: adamw
+  mixed_precision: true
+  early_stopping_patience: 15
+
+loss:
+  name: weighted_bce_dice
+  bce_weight: 0.5
+  dice_weight: 0.5
+
+output:
+  root: /DATA/ralfonso/MetalVisionAI
+  experiment_name: segformer_mit_b2_baseline_v1
