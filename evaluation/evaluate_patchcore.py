@@ -296,16 +296,27 @@ def main():
 
     parser.add_argument("--gpu", type=int, default=0)
 
+    parser.add_argument(
+        "--experiment",
+        type=str,
+        default=EXPERIMENT
+    )
+
+    parser.add_argument(
+        "--validation-only",
+        action="store_true"
+    )
+
     args = parser.parse_args()
 
     device = torch.device(f"cuda:{args.gpu}")
 
-    output = ROOT / "results" / EXPERIMENT
+    output = ROOT / "results" / args.experiment
 
     output.mkdir(parents=True, exist_ok=True)
 
     checkpoint = (
-        ROOT / "checkpoints" / EXPERIMENT /
+        ROOT / "checkpoints" / args.experiment /
         "patchcore_bank.pth"
     )
 
@@ -327,16 +338,17 @@ def main():
         json.dump(calibration, f, indent=4)
 
     # No threshold adjustment after accessing test.
-    test = collect_scores(
-        model, "test", device
-    )
+    splits = [("val", validation)]
+
+    if not args.validation_only:
+        test = collect_scores(
+            model, "test", device
+        )
+        splits.append(("test", test))
 
     summaries = []
 
-    for name, frame in [
-        ("val", validation),
-        ("test", test)
-    ]:
+    for name, frame in splits:
 
         metrics = evaluate(frame, threshold)
 

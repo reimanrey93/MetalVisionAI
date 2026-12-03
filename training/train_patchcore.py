@@ -29,6 +29,12 @@ def main():
     parser.add_argument("--max-images", type=int, default=None)
     parser.add_argument("--seed", type=int, default=42)
 
+    parser.add_argument(
+        "--experiment",
+        type=str,
+        default="patchcore_wrn50_baseline_v1"
+    )
+
     args = parser.parse_args()
 
     device = torch.device(f"cuda:{args.gpu}")
@@ -39,7 +45,7 @@ def main():
     generator = torch.Generator()
     generator.manual_seed(args.seed)
 
-    experiment = "patchcore_wrn50_baseline_v1"
+    experiment = args.experiment
 
     if args.max_images is not None:
         experiment += "_smoke"
