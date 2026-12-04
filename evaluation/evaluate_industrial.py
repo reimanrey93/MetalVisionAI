@@ -14,7 +14,7 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 
 from src.data.severstal import SeverstalDataset
-from src.models.unet import build_unet
+from src.models.factory import build_model
 
 
 THRESHOLDS = np.arange(0.20, 0.86, 0.05)
@@ -339,7 +339,7 @@ def main():
         weights_only=True
     )
 
-    model = build_unet(
+    model = build_model(
         config["model"],
         pretrained=False
     )
