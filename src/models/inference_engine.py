@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 import torch
 
-from src.models.unet import build_unet
+from src.models.factory import build_model
 from src.analytics.inspection import inspect_probabilities
 
 
@@ -40,8 +40,36 @@ class MetalVisionEngine:
         self.thresholds = artifact["calibration"]["thresholds"]
         self.min_areas = artifact["calibration"]["min_areas"]
 
-        self.model = build_unet(
-            artifact["model_config"],
+        self.model_config = dict(
+            artifact["model_config"]
+        )
+
+        # Backward compatibility with the original
+        # U-Net deployment artifact.
+        self.model_config.setdefault(
+            "architecture", "unet"
+        )
+
+        self.model_id = artifact.get(
+            "model_id",
+            self.model_config["architecture"].lower()
+        )
+
+        self.experiment = artifact.get(
+            "experiment",
+            "unet_resnet34_baseline_v1"
+            if self.model_id == "unet"
+            else None
+        )
+
+        self.best_epoch = artifact.get("best_epoch")
+
+        self.best_validation_dice = artifact.get(
+            "best_validation_dice"
+        )
+
+        self.model = build_model(
+            self.model_config,
             pretrained=False
         )
 
