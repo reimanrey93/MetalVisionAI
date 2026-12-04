@@ -1,4 +1,4 @@
-"""Persistent industrial inspection events."""
+"""Persistent model-aware industrial inspection events."""
 
 import json
 import sqlite3
@@ -45,18 +45,41 @@ class InspectionStorage:
                     decision TEXT NOT NULL,
                     detected_classes INTEGER NOT NULL,
                     latency_ms REAL NOT NULL,
-                    payload TEXT NOT NULL
+                    payload TEXT NOT NULL,
+                    model_id TEXT NOT NULL DEFAULT 'unet'
                 )
             """)
+
+            columns = {
+                row["name"]
+                for row in conn.execute(
+                    "PRAGMA table_info(inspections)"
+                )
+            }
+
+            if "model_id" not in columns:
+
+                conn.execute("""
+                    ALTER TABLE inspections
+                    ADD COLUMN model_id
+                    TEXT NOT NULL DEFAULT 'unet'
+                """)
 
             conn.execute("""
                 CREATE INDEX IF NOT EXISTS idx_timestamp
                 ON inspections(timestamp)
             """)
 
+            conn.execute("""
+                CREATE INDEX IF NOT EXISTS idx_model_id
+                ON inspections(model_id, id)
+            """)
+
             conn.commit()
 
     def insert(self, event):
+
+        model_id = event.get("model_id", "unet")
 
         with closing(self.connect()) as conn:
 
@@ -68,9 +91,10 @@ class InspectionStorage:
                     decision,
                     detected_classes,
                     latency_ms,
-                    payload
+                    payload,
+                    model_id
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 event["timestamp"],
                 event["source"],
@@ -78,50 +102,73 @@ class InspectionStorage:
                 event["decision"],
                 event["detected_classes"],
                 event["timing"]["total_ms"],
-                json.dumps(event)
+                json.dumps(event),
+                model_id
             ))
 
             conn.commit()
 
             return cursor.lastrowid
 
-    def recent(self, limit=50):
+    def recent(self, limit=50, model_id=None):
+
+        query = """
+            SELECT id, payload, model_id
+            FROM inspections
+        """
+
+        params = []
+
+        if model_id is not None:
+            query += " WHERE model_id = ?"
+            params.append(model_id)
+
+        query += " ORDER BY id DESC LIMIT ?"
+        params.append(limit)
 
         with closing(self.connect()) as conn:
 
-            rows = conn.execute("""
-                SELECT id, payload
-                FROM inspections
-                ORDER BY id DESC
-                LIMIT ?
-            """, (limit,)).fetchall()
+            rows = conn.execute(
+                query, params
+            ).fetchall()
 
         return [
             {
                 **json.loads(row["payload"]),
-                "id": row["id"]
+                "id": row["id"],
+                "model_id": row["model_id"]
             }
             for row in rows
         ]
 
-    def statistics(self):
+    def statistics(self, model_id=None):
+
+        query = """
+            SELECT
+                COUNT(*) AS total,
+                SUM(
+                    CASE WHEN decision = 'PASS'
+                    THEN 1 ELSE 0 END
+                ) AS passed,
+                SUM(
+                    CASE WHEN decision = 'REJECT'
+                    THEN 1 ELSE 0 END
+                ) AS rejected,
+                AVG(latency_ms) AS mean_latency_ms
+            FROM inspections
+        """
+
+        params = []
+
+        if model_id is not None:
+            query += " WHERE model_id = ?"
+            params.append(model_id)
 
         with closing(self.connect()) as conn:
 
-            row = conn.execute("""
-                SELECT
-                    COUNT(*) AS total,
-                    SUM(
-                        CASE WHEN decision = 'PASS'
-                        THEN 1 ELSE 0 END
-                    ) AS passed,
-                    SUM(
-                        CASE WHEN decision = 'REJECT'
-                        THEN 1 ELSE 0 END
-                    ) AS rejected,
-                    AVG(latency_ms) AS mean_latency_ms
-                FROM inspections
-            """).fetchone()
+            row = conn.execute(
+                query, params
+            ).fetchone()
 
         total = row["total"]
         passed = row["passed"] or 0

@@ -1,4 +1,4 @@
-"""Application-level inspection service."""
+"""Multi-model application-level inspection service."""
 
 import base64
 import threading
@@ -21,10 +21,31 @@ class InspectionService:
         self.root = Path(root)
         self.device = device
 
-        self.engine = MetalVisionEngine(
-            self.root / "deployment/metalvision_unet_v1.pth",
-            device=device
-        )
+        self.default_model = "unet"
+
+        self.engines = {}
+
+        for model_id in ["unet", "segformer"]:
+
+            path = (
+                self.root / "deployment" /
+                f"metalvision_{model_id}_v1.pth"
+            )
+
+            print(f"Loading model: {model_id}")
+
+            engine = MetalVisionEngine(
+                path,
+                device=device
+            )
+
+            engine.warmup(10)
+
+            self.engines[model_id] = engine
+
+        self.engine = self.engines[
+            self.default_model
+        ]
 
         self.storage = InspectionStorage(
             self.root / "application/inspections.db"
@@ -40,7 +61,17 @@ class InspectionService:
 
         self.lock = threading.Lock()
 
-        self.engine.warmup(10)
+    def get_engine(self, model_id=None):
+
+        model_id = model_id or self.default_model
+
+        if model_id not in self.engines:
+
+            raise ValueError(
+                f"Unknown model: {model_id}"
+            )
+
+        return self.engines[model_id]
 
     @staticmethod
     def encode_image(image):
@@ -63,15 +94,18 @@ class InspectionService:
         image,
         image_id,
         source,
-        actual_defective=None
+        actual_defective=None,
+        model_id=None
     ):
+
+        engine = self.get_engine(model_id)
 
         if image is None:
             raise ValueError("Invalid image")
 
         expected = (
-            self.engine.height,
-            self.engine.width,
+            engine.height,
+            engine.width,
             3
         )
 
@@ -82,15 +116,15 @@ class InspectionService:
                 f"received {image.shape}"
             )
 
-        # Protect the shared inference engine.
         with self.lock:
-            result = self.engine.predict(image)
+            result = engine.predict(image)
 
         event = {
             "timestamp": datetime.now(
                 timezone.utc
             ).isoformat(),
 
+            "model_id": engine.model_id,
             "image_id": image_id,
             "source": source,
             "decision": result["decision"],
@@ -119,7 +153,7 @@ class InspectionService:
                 )
         }
 
-    def inspect_sample(self, index):
+    def inspect_sample(self, index, model_id=None):
 
         row = self.manifest.iloc[
             index % len(self.manifest)
@@ -133,10 +167,13 @@ class InspectionService:
             image=image,
             image_id=row["image_id"],
             source="validation_replay",
-            actual_defective=bool(not row["normal"])
+            actual_defective=bool(not row["normal"]),
+            model_id=model_id
         )
 
-    def inspect_upload(self, content, filename):
+    def inspect_upload(
+        self, content, filename, model_id=None
+    ):
 
         image = cv2.imdecode(
             np.frombuffer(content, dtype=np.uint8),
@@ -146,5 +183,6 @@ class InspectionService:
         return self.inspect(
             image=image,
             image_id=filename,
-            source="user_upload"
+            source="user_upload",
+            model_id=model_id
         )
